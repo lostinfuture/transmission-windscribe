@@ -1,0 +1,21 @@
+# ws-supervisor systemctl shim
+# Invoked by /bin/sh when the kernel reports ENOEXEC. Line 1 is the marker.
+echo "systemctl $*" >&2
+verb=
+for a in "$@"; do
+	case "$a" in
+	--user | --system | --quiet | -q) ;;
+	*)
+		verb=$a
+		break
+		;;
+	esac
+done
+case "$verb" in
+enable | disable | start | stop | restart | preset | is-active | is-enabled | daemon-reload)
+	exit 0
+	;;
+*)
+	exit 1
+	;;
+esac

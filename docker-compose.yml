@@ -1,0 +1,52 @@
+# Do not forward ports 9090 or 9091 on your router.
+# The Windscribe control page on port 9090 has no login password of its own.
+services:
+  transmission-windscribe:
+    image: ${TWS_IMAGE:-ghcr.io/lostinfuture/transmission-windscribe:latest}
+    # Use :edge for main branch builds, or tws:dev when building locally.
+    container_name: transmission-windscribe
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    security_opt:
+      - no-new-privileges:true
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
+    stop_grace_period: 80s
+    ports:
+      - "9090:9090"
+      - "9091:9091"
+    tmpfs:
+      - /run
+    environment:
+      # Your LAN CIDR(s). Traffic to these subnets uses the container's pre-tunnel gateway.
+      LOCAL_NETWORK: 192.168.1.0/24
+      PUID: "1000"
+      PGID: "1000"
+      # Built-in UIs: stock (default), flood, or transmissionic.
+      TRANSMISSION_WEB_UI: transmissionic
+      WS_LOCATION: best
+      WS_PROTOCOL: wireguard
+      # Optional Transmission RPC auth. Unset leaves port 9091 open on your LAN.
+      # TRANSMISSION_RPC_USERNAME: transmission
+      # TRANSMISSION_RPC_PASSWORD: ${TRANSMISSION_RPC_PASSWORD}
+      # Optional disk cache in MiB (Transmission default is 4; 0 disables it).
+      # TRANSMISSION_CACHE_SIZE_MIB: "512"
+    volumes:
+      # :Z sets the SELinux label on Fedora/RHEL and is safe on non-SELinux hosts.
+      - ./data:/data:Z
+      - ./config:/config:Z
+      - ./windscribe:/windscribe:Z
+    healthcheck:
+      test: ["CMD", "/usr/bin/ws-supervisor", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

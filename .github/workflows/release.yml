@@ -1,0 +1,25 @@
+name: Release Docker Image
+
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      skip_vendor_vulns:
+        description: Exclude unmodified upstream windscribe-cli vendor binaries from the Trivy fail gate
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    uses: ./.github/workflows/build-docker.yml
+    with:
+      skip_vendor_vulns: ${{ inputs.skip_vendor_vulns == true }}
+    secrets: inherit

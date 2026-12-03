@@ -1,0 +1,110 @@
+name: Test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      skip_vendor_vulns:
+        description: Exclude unmodified upstream windscribe-cli vendor binaries from the Trivy fail gate
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+
+      - name: vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race -count=1 ./...
+
+      - name: ShellCheck
+        run: shellcheck scripts/*.sh
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
+        with:
+          version: v0.77.0
+          cache: true
+
+      - name: Build amd64 image
+        run: |
+          docker buildx build \
+            --load \
+            --platform linux/amd64 \
+            --build-arg SUPERVISOR_VERSION=dev \
+            --build-arg WINDSCRIBE_LICENSE=GPLv2 \
+            --cache-from type=gha,scope=linux-amd64 \
+            -t tws:smoke \
+            .
+
+      - name: Verify image versions
+        run: docker run --rm tws:smoke version
+
+      - name: Smoke test amd64 container
+        run: TWS_IMAGE=tws:smoke sh scripts/smoke.sh
+
+      - name: Scan image for Critical and High vulnerabilities
+        env:
+          SKIP_VENDOR: ${{ inputs.skip_vendor_vulns == true }}
+        run: |
+          set -euo pipefail
+          if [ "${SKIP_VENDOR}" = "true" ]; then
+            echo "::warning::Manual override enabled: excluding unmodified upstream windscribe-cli binaries from fail gate."
+            trivy image \
+              --severity HIGH,CRITICAL \
+              --exit-code 0 \
+              --scanners vuln \
+              tws:smoke
+            trivy image \
+              --skip-files /opt/windscribe/windscribeamneziawg \
+              --skip-files /opt/windscribe/windscribewstunnel \
+              --severity HIGH,CRITICAL \
+              --exit-code 1 \
+              --scanners vuln \
+              tws:smoke
+          else
+            trivy image \
+              --severity HIGH,CRITICAL \
+              --exit-code 1 \
+              --scanners vuln \
+              tws:smoke
+          fi

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Holds /run/ws-supervisor/cli.lock, then execs the real CLI. Not setuid.
+set -eu
+LOCK=/run/ws-supervisor/cli.lock
+if [ -L "$LOCK" ]; then
+	echo "cli.lock is a symlink" >&2
+	exit 1
+fi
+exec 9<>"$LOCK"
+if ! flock -w 15 9; then
+	echo "cli lock busy" >&2
+	exit 1
+fi
+export HOME=/windscribe
+export XDG_CONFIG_HOME=/windscribe/.config
+export XDG_DATA_HOME=/windscribe/.local/share
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/ws-supervisor/runtime}"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/ws-supervisor/bus}"
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+uid=$(id -u)
+if [ "$uid" -eq 0 ]; then
+	exec setpriv --reuid=61000 --regid=61000 --init-groups --ambient-caps=-all --inh-caps=-all /opt/windscribe/windscribe-cli "$@"
+fi
+if [ "$uid" -eq 61000 ]; then
+	if id -nG | tr ' ' '\n' | grep -qx windscribe; then
+		exec /opt/windscribe/windscribe-cli "$@"
+	fi
+	echo "windscribe group is missing" >&2
+	exit 1
+fi
+echo "windscribe-cli refuses uid $uid" >&2
+exit 1

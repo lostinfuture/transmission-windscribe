@@ -1,0 +1,325 @@
+name: Build and Publish Docker Image
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build
+        required: false
+        type: string
+      skip_vendor_vulns:
+        description: Exclude unmodified upstream windscribe-cli vendor binaries from the Trivy fail gate
+        required: false
+        default: false
+        type: boolean
+  workflow_dispatch:
+    inputs:
+      skip_vendor_vulns:
+        description: Exclude unmodified upstream windscribe-cli vendor binaries from the Trivy fail gate
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - main
+    paths:
+      - "Dockerfile"
+      - "cmd/**"
+      - "internal/**"
+      - "go.mod"
+      - "scripts/**"
+      - ".github/workflows/build-docker.yml"
+  schedule:
+    # Rebuild every Monday 04:00 UTC.
+    # Transmission and the web UIs stay pinned; windscribe-cli resolves the latest stable GitHub Desktop-App release.
+    # This run publishes edge so Fedora 45, RustNet, and windscribe-cli updates can ship. It does not move latest.
+    - cron: "0 4 * * 1"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  PLATFORMS: linux/amd64,linux/arm64
+  GOTOOLCHAIN: local
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      channel: ${{ steps.version.outputs.channel }}
+      major_minor: ${{ steps.version.outputs.major_minor }}
+      major: ${{ steps.version.outputs.major }}
+    steps:
+      - name: Resolve image version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "${REF_TYPE}" = "tag" ] && [ "${EVENT}" != "schedule" ]; then
+            VERSION="${REF_NAME#v}"
+            CHANNEL=release
+            MAJOR_MINOR="${VERSION%.*}"
+            MAJOR="${VERSION%%.*}"
+          else
+            VERSION=edge
+            CHANNEL=edge
+            MAJOR_MINOR=""
+            MAJOR=""
+          fi
+          echo "Resolved ${CHANNEL} version: ${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
+          echo "major_minor=${MAJOR_MINOR}" >> "$GITHUB_OUTPUT"
+          echo "major=${MAJOR}" >> "$GITHUB_OUTPUT"
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+
+      - name: vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race -count=1 ./...
+
+      - name: ShellCheck
+        run: shellcheck scripts/*.sh
+
+  scan:
+    needs: [version, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: true
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: ${{ env.PLATFORMS }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
+        with:
+          version: v0.77.0
+          cache: true
+
+      - name: Build one platform
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          scope="${PLATFORM//\//-}"
+          docker buildx build \
+            --build-arg SUPERVISOR_VERSION="${VERSION}" \
+            --build-arg WINDSCRIBE_LICENSE=GPLv2 \
+            --platform "${PLATFORM}" \
+            --cache-from "type=gha,scope=${scope}" \
+            --cache-to "type=gha,scope=${scope},mode=max" \
+            --provenance=false \
+            --sbom=false \
+            -o "type=docker,dest=/tmp/${scope}.tar" \
+            .
+
+      - name: Self-test
+        if: matrix.platform == 'linux/amd64'
+        run: |
+          set -euo pipefail
+          load=$(docker load -i /tmp/linux-amd64.tar)
+          ref=$(printf '%s\n' "$load" | sed -n 's/^Loaded image: //p' | head -1)
+          if [ -z "$ref" ]; then
+            ref=$(printf '%s\n' "$load" | sed -n 's/^Loaded image ID: //p' | head -1)
+          fi
+          docker run --rm "$ref" version
+
+      - name: Scan for Critical and High vulnerabilities
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          SKIP_VENDOR: ${{ inputs.skip_vendor_vulns == true }}
+        run: |
+          set -euo pipefail
+          scope="${PLATFORM//\//-}"
+          if [ "${SKIP_VENDOR}" = "true" ]; then
+            echo "::warning::Manual override enabled: excluding unmodified upstream windscribe-cli binaries from fail gate."
+            trivy image \
+              --input "/tmp/${scope}.tar" \
+              --severity HIGH,CRITICAL \
+              --exit-code 0 \
+              --scanners vuln
+            trivy image \
+              --input "/tmp/${scope}.tar" \
+              --skip-files /opt/windscribe/windscribeamneziawg \
+              --skip-files /opt/windscribe/windscribewstunnel \
+              --severity HIGH,CRITICAL \
+              --exit-code 1 \
+              --scanners vuln
+          else
+            trivy image \
+              --input "/tmp/${scope}.tar" \
+              --severity HIGH,CRITICAL \
+              --exit-code 1 \
+              --scanners vuln
+          fi
+
+  publish:
+    needs: [version, test, scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: ${{ env.PLATFORMS }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          platforms: ${{ env.PLATFORMS }}
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check Docker Hub credentials
+        id: dockerhub
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          OWNER_LOWER="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          if [ -n "${DOCKER_PASSWORD}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "username=${DOCKER_USERNAME:-${OWNER_LOWER}}" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "username=${OWNER_LOWER}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        if: steps.dockerhub.outputs.enabled == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ steps.dockerhub.outputs.username }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Prepare image tags
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          CHANNEL: ${{ needs.version.outputs.channel }}
+          MAJOR_MINOR: ${{ needs.version.outputs.major_minor }}
+          MAJOR: ${{ needs.version.outputs.major }}
+          DOCKERHUB: ${{ steps.dockerhub.outputs.enabled }}
+          DOCKER_USER: ${{ steps.dockerhub.outputs.username }}
+        run: |
+          set -euo pipefail
+          REPO_LOWER="$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          GHCR_IMAGE="ghcr.io/${REPO_LOWER}"
+          DH_IMAGE="${DOCKER_USER}/transmission-windscribe"
+          SHORT_SHA="$(git rev-parse --short=12 HEAD)"
+          if [ "${CHANNEL}" = "release" ]; then
+            TAGS=(
+              "${GHCR_IMAGE}:${VERSION}"
+              "${GHCR_IMAGE}:v${VERSION}"
+              "${GHCR_IMAGE}:${MAJOR_MINOR}"
+              "${GHCR_IMAGE}:${MAJOR}"
+              "${GHCR_IMAGE}:latest"
+            )
+            if [ "${DOCKERHUB}" = "true" ]; then
+              TAGS+=(
+                "${DH_IMAGE}:${VERSION}"
+                "${DH_IMAGE}:v${VERSION}"
+                "${DH_IMAGE}:${MAJOR_MINOR}"
+                "${DH_IMAGE}:${MAJOR}"
+                "${DH_IMAGE}:latest"
+              )
+            fi
+          else
+            TAGS=(
+              "${GHCR_IMAGE}:edge"
+              "${GHCR_IMAGE}:sha-${SHORT_SHA}"
+            )
+            if [ "${DOCKERHUB}" = "true" ]; then
+              TAGS+=(
+                "${DH_IMAGE}:edge"
+                "${DH_IMAGE}:sha-${SHORT_SHA}"
+              )
+            fi
+          fi
+          printf -v TAG_ARGS ' --tag %s' "${TAGS[@]}"
+          echo "TAG_ARGS=${TAG_ARGS}" >> "$GITHUB_ENV"
+          echo "IMAGE=${GHCR_IMAGE}:${VERSION}" >> "$GITHUB_ENV"
+
+      - name: Build and push multi-arch image
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086
+          docker buildx build \
+            --build-arg SUPERVISOR_VERSION="${VERSION}" \
+            --build-arg WINDSCRIBE_LICENSE=GPLv2 \
+            --platform "${PLATFORMS}" \
+            --cache-from type=gha,scope=linux-amd64 \
+            --cache-from type=gha,scope=linux-arm64 \
+            --cache-to type=gha,scope=publish,mode=max \
+            --provenance=true \
+            --sbom=true \
+            ${TAG_ARGS} \
+            --push \
+            .
+
+      - name: Run the arm64 binary under QEMU
+        run: |
+          set -euo pipefail
+          docker pull --platform linux/arm64 "${IMAGE}"
+          docker run --rm --platform linux/arm64 "${IMAGE}" version
+
+      - name: Update Docker Hub description
+        if: steps.dockerhub.outputs.enabled == 'true'
+        uses: peter-evans/dockerhub-description@432a30c9e07499fd01da9f8a49f0faf9e0ca5b77 # v4
+        with:
+          username: ${{ steps.dockerhub.outputs.username }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+          repository: ${{ steps.dockerhub.outputs.username }}/transmission-windscribe

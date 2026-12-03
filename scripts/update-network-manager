@@ -1,0 +1,95 @@
+#!/bin/bash
+# ws-supervisor resolv.conf writer
+# Derived from the Desktop-App script at the pinned tag.
+# src/installer/windscribe/linux/opt/windscribe/scripts/update-network-manager
+# (Desktop-App, GNU GPL version 2). This file is the modified copy.
+# Docker bind-mounts /etc/resolv.conf, so the RPM script's mv returns
+# "Device or resource busy". That script also keeps the pre-tunnel nameserver.
+# With DNSManager unset, Auto selects this path. Write only the VPN
+# nameservers into the existing inode. The supervisor does not write this file.
+set -euo pipefail
+set -f
+
+script_type=${script_type:-}
+dev=${dev:-}
+[ -n "$script_type" ] || exit 0
+[ -n "$dev" ] || exit 0
+
+target=${WS_RESOLV_TARGET:-/etc/resolv.conf}
+default=${WS_RESOLV_DEFAULT:-/etc/resolv.conf.default}
+cache_dir=${WS_RESOLV_CACHE:-/var/lib/windscribe/windscribe_nameservers}
+cache_file=$cache_dir/${dev}.nameserver
+
+is_ipv4() {
+	local ip=$1 o
+	[[ $ip =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+	for o in "${BASH_REMATCH[@]:1}"; do
+		[ "$o" -le 255 ] || return 1
+	done
+}
+
+collect_dns() {
+	dns_list=
+	local opt val dns
+	while IFS= read -r opt; do
+		[ -n "$opt" ] || continue
+		val=${!opt}
+		case $val in
+		"dhcp-option DNS "*)
+			dns=${val#"dhcp-option DNS "}
+			dns=${dns%%[[:space:]]*}
+			if is_ipv4 "$dns"; then
+				case " $dns_list " in
+				*" $dns "*) ;;
+				*) dns_list=${dns_list:+$dns_list }$dns ;;
+				esac
+			fi
+			;;
+		esac
+	done < <(compgen -v foreign_option_ || true)
+}
+
+write_nameservers() {
+	local tmp ns
+	mkdir -p "$cache_dir"
+	tmp=$(mktemp "$cache_dir/resolv.XXXXXX")
+	: > "$cache_file"
+	{
+		if [ -f "$default" ]; then
+			grep -E '^(search|options|sortlist)[[:space:]]' "$default" || true
+		fi
+		for ns in $dns_list; do
+			printf 'nameserver %s\n' "$ns"
+			printf '%s\n' "$ns" >> "$cache_file"
+		done
+	} > "$tmp"
+	cat "$tmp" > "$target"
+	rm -f "$tmp"
+}
+
+up() {
+	collect_dns
+	if [ -z "$dns_list" ]; then
+		echo "update-network-manager: no VPN nameserver" >&2
+		exit 1
+	fi
+	if [ ! -f "$default" ]; then
+		cp -a "$target" "$default"
+	fi
+	write_nameservers
+	echo "update-network-manager: up dev=$dev nameserver=$dns_list" >&2
+}
+
+down() {
+	if [ -f "$default" ]; then
+		cat "$default" > "$target"
+	fi
+	rm -f "$cache_file"
+	echo "update-network-manager: down dev=$dev" >&2
+}
+
+case $script_type in
+up) up ;;
+down) down ;;
+*) exit 0 ;;
+esac

@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101410">
+{{if eq .Phase "boot"}}<meta http-equiv="refresh" content="2">{{end}}
+{{if eq .Phase "recover"}}<meta http-equiv="refresh" content="5">{{end}}
+<title>Transmission Windscribe</title>
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="shell">
+  <div id="working" class="working" hidden aria-live="polite" role="status">
+    <p>Applying the change&hellip;</p>
+  </div>
+
+  {{if .Flash}}
+  <div class="flash" role="status" aria-live="polite">
+    <div class="flash-head">
+      <p class="flash-label">What <span translate="no">Windscribe</span> replied</p>
+      <button type="button" class="flash-close" aria-label="Close">[x]</button>
+    </div>
+    <pre class="flash-text">{{.Flash}}</pre>
+  </div>
+  {{end}}
+
+  <main id="content">
+  {{if eq .Phase "boot"}}
+  <section class="gate">
+    <p class="product" translate="no">Transmission</p>
+    <h1>Starting Windscribe</h1>
+    <p>The helper is still starting. This page reloads on its own.</p>
+  </section>
+
+  {{else if eq .Phase "login"}}
+  <section class="gate">
+    <p class="product" translate="no">Transmission</p>
+    <h1>Log in to Windscribe</h1>
+    <p>Your session stays on this machine.</p>
+    <form method="post" action="/login" class="stack">
+      <input type="hidden" name="csrf" value="{{.Token}}">
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="name&hellip;" required autofocus>
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <button class="btn btn-primary" type="submit">Log in to Windscribe</button>
+    </form>
+    <p class="note">If Windscribe asks for a captcha, the command to finish login shows up here.</p>
+  </section>
+
+  {{else if eq .Phase "mfa"}}
+  <section class="gate">
+    <p class="product" translate="no">Transmission</p>
+    <h1>Two-factor authentication</h1>
+    <p>Enter the 6-digit code from your authenticator. It expires in 180 seconds.</p>
+    <form method="post" action="/login/code" class="stack">
+      <input type="hidden" name="csrf" value="{{.Token}}">
+      <div class="field">
+        <label for="code">Security code</label>
+        <input id="code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]*" maxlength="6" spellcheck="false" placeholder="123456&hellip;" required autofocus>
+      </div>
+      <button class="btn btn-primary" type="submit">Verify code</button>
+    </form>
+  </section>
+
+  {{else if eq .Phase "captcha"}}
+  <section class="gate">
+    <p class="product" translate="no">Transmission</p>
+    <h1>Finish login in a terminal</h1>
+    <p>Windscribe asked for a captcha this page cannot show. Run this command on the Docker host, then reload.</p>
+    <div class="cli-box">
+      <pre><code>{{.ExecCmd}}</code></pre>
+    </div>
+  </section>
+
+  {{else}}
+  <div class="workspace">
+    <section class="lead" title="{{if .Tunnel}}The tunnel is up.{{else}}{{if firewallEngaged .FirewallState .Firewall}}Tunnel is offline. The firewall is blocking traffic.{{else}}Tunnel is offline.{{end}}{{end}}">
+      <p class="product" translate="no">Transmission</p>
+      <h1>{{if .Static}}Static {{end}}{{if .Location}}{{.Location}}{{else}}Last location{{end}}</h1>
+      <p class="exit{{if and .Tunnel .Exit}} exit-up{{end}}">{{if .Exit}}{{.Exit}}{{else}}&mdash;{{end}}</p>
+      <p class="lead-copy">
+        {{if .Tunnel}}
+          {{if .Exit}}Websites see this address{{else}}The tunnel is up{{end}} on <span class="lead-protocol" translate="no">{{protocolLabel .Protocol}}</span>, {{if .PortField}}port {{.PortField}}{{else}}port 443 (default){{end}}.
+        {{else}}
+          {{if eq .Phase "recover"}}Reconnecting. {{end}}The tunnel is offline.
+          {{if .Exit}}This address is outside the tunnel.{{end}}
+          Next connection uses <span class="lead-protocol" translate="no">{{protocolLabel .Protocol}}</span>, {{if .PortField}}port {{.PortField}}{{else}}port 443 (default){{end}}.
+        {{end}}
+        {{if firewallEngaged .FirewallState .Firewall}}The firewall is on.{{else}}The firewall is off.{{end}}
+        {{if and .Tunnel .Bind}}Transmission is bound to {{.Bind}}.{{else if not .Tunnel}}Transmission is paused.{{end}}
+      </p>
+
+      <div class="control-group">
+        <div class="choices">
+          <div class="field">
+            <label for="proto">Protocol</label>
+            <select id="proto" name="protocol" form="connect-form">
+              {{range .Protocols}}
+              <option value="{{.}}" {{if eq . $.Protocol}}selected{{end}}>{{protocolLabel .}}</option>
+              {{end}}
+            </select>
+          </div>
+          <div class="field">
+            <label for="port">Port</label>
+            <input id="port" name="port" form="connect-form" value="{{.PortField}}" inputmode="numeric" placeholder="443&hellip;" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+
+        <div class="actions">
+          <form id="connect-form" method="post" action="/connect" class="pick">
+            <input type="hidden" name="csrf" value="{{$.Token}}">
+            {{if .Location}}<input type="hidden" name="location" value="{{.Location}}">{{end}}
+            {{if .Static}}<input type="hidden" name="static" value="1">{{end}}
+            <button class="btn btn-primary" type="submit" title="{{if .Tunnel}}Reconnect{{else}}Connect{{end}} to {{if .Location}}{{.Location}}{{else}}the last location{{end}}">{{if .Tunnel}}Reconnect{{else}}Connect{{end}}</button>
+          </form>
+          <form method="post" action="/disconnect">
+            <input type="hidden" name="csrf" value="{{.Token}}">
+            <button class="btn" type="submit" title="Disconnect the tunnel and stop Transmission">Disconnect</button>
+          </form>
+          <form method="post" action="/ip/rotate">
+            <input type="hidden" name="csrf" value="{{.Token}}">
+            <button class="btn" type="submit" title="Ask Windscribe for another address in this location">Rotate IP</button>
+          </form>
+          <form method="post" action="/status" data-working="Asking Windscribe for status&hellip;">
+            <input type="hidden" name="csrf" value="{{.Token}}">
+            <button class="btn" type="submit" title="Ask Windscribe for the current status">Request status</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="firewall-bar">
+        <span class="firewall-label" id="fw-label">Kill switch</span>
+        <div class="segmented" role="group" aria-labelledby="fw-label">
+          <form method="post" action="/firewall">
+            <input type="hidden" name="csrf" value="{{.Token}}">
+            <button class="seg-btn{{if .Firewall}} is-current{{end}}" name="state" value="on" type="submit" title="Enable firewall kill switch" aria-pressed="{{if .Firewall}}true{{else}}false{{end}}">Firewall on</button>
+          </form>
+          <form method="post" action="/firewall">
+            <input type="hidden" name="csrf" value="{{.Token}}">
+            <button class="seg-btn{{if not .Firewall}} is-current{{end}}" name="state" value="off" type="submit" title="Disable firewall kill switch" aria-pressed="{{if .Firewall}}false{{else}}true{{end}}">Firewall off</button>
+          </form>
+        </div>
+      </div>
+
+      <p class="note"><span translate="no">Transmission</span> answers on port 9091 of this machine, and only while the tunnel is up.</p>
+
+      <details class="drawer">
+        <summary>Type a location</summary>
+        <form method="post" action="/connect" class="manual-form pick">
+          <input type="hidden" name="csrf" value="{{.Token}}">
+          <input type="hidden" name="protocol" value="{{.Protocol}}">
+          <input type="hidden" name="port" value="{{.PortField}}">
+          <div class="field">
+            <label for="man-loc">City or server name</label>
+            <input id="man-loc" name="location" value="{{.Location}}" placeholder="Toronto&hellip;" autocomplete="off" spellcheck="false">
+          </div>
+          <p class="note">Uses the protocol and port selected above.</p>
+          <label class="check">
+            <input type="checkbox" name="static" value="1" {{if .Static}}checked{{end}}>
+            <span>Static address or city</span>
+          </label>
+          <button class="btn" type="submit">Connect this location</button>
+        </form>
+      </details>
+    </section>
+
+    <section class="locations">
+      <div class="locations-head">
+        <div>
+          <h2>Server locations</h2>
+          <p class="note" title="This page keeps that list. It does not ask Windscribe about each server.">Servers known to block torrents are hidden.</p>
+        </div>
+        <nav class="tabs" aria-label="Location lists">
+          <a href="/" class="tab {{if not .List}}is-current{{end}}" {{if not .List}}aria-current="page"{{end}}>All</a>
+          <a href="/?list=fav" class="tab {{if eq .List "fav"}}is-current{{end}}" {{if eq .List "fav"}}aria-current="page"{{end}}>Favourites</a>
+          <a href="/?list=static" class="tab {{if eq .List "static"}}is-current{{end}}" {{if eq .List "static"}}aria-current="page"{{end}}>Static IPs</a>
+        </nav>
+      </div>
+
+      <div class="search" role="search">
+        <label class="sr" for="q">Filter by country, city, or nickname</label>
+        <input id="q" type="search" placeholder="Toronto&hellip;" autocomplete="off" spellcheck="false">
+      </div>
+
+      <div class="scroller">
+        {{if not .Groups}}
+        <div id="empty-list" class="empty">
+          <p>No servers in this list.</p>
+        </div>
+        {{end}}
+        <div id="no-hits" class="empty" hidden aria-live="polite">
+          <p>No locations match this filter.</p>
+        </div>
+
+        {{range .Groups}}
+        <section class="country-group country">
+          <div class="country-head">
+            <h3>{{.Name}}</h3>
+            <span class="count-badge">{{len .Rows}}</span>
+          </div>
+          <div class="country-rows">
+            {{range .Rows}}
+            <div class="location-hit hit" data-q="{{.Raw}}">
+              {{if .Disabled}}
+              <div class="loc-row loc-disabled">
+                <span class="loc-city">{{if .City}}{{.City}}{{else}}{{.Nickname}}{{end}}</span>
+                <span class="loc-badge-pro">{{if .Pro}}Pro plan required{{else}}Disabled{{end}}</span>
+              </div>
+              {{else}}
+              <form method="post" action="/connect" class="pick loc-form">
+                <input type="hidden" name="csrf" value="{{$.Token}}">
+                <input type="hidden" name="protocol" value="{{$.Protocol}}">
+                <input type="hidden" name="port" value="{{$.PortField}}">
+                {{if .Static}}<input type="hidden" name="static" value="1">{{end}}
+                <input type="hidden" name="location" value="{{.SelectValue}}">
+                <button type="submit" class="loc-btn" title="Connect to {{if .City}}{{.City}} - {{.Nickname}}{{else}}{{.Nickname}}{{end}}">
+                  <span class="loc-city">{{if .City}}{{.City}}{{else}}{{.Nickname}}{{end}}</span>
+                  <span class="loc-nick">{{if .City}}{{.Nickname}}{{else}}{{.Country}}{{end}}</span>
+                </button>
+              </form>
+              {{if .Pinned}}
+              <form method="post" action="/connect" class="pick loc-form">
+                <input type="hidden" name="csrf" value="{{$.Token}}">
+                <input type="hidden" name="protocol" value="{{$.Protocol}}">
+                <input type="hidden" name="port" value="{{$.PortField}}">
+                <input type="hidden" name="static" value="1">
+                <input type="hidden" name="location" value="{{.Pinned}}">
+                <button type="submit" class="loc-btn loc-pinned" title="Connect directly to pinned address {{.Pinned}}">
+                  <span class="loc-city num">{{.Pinned}}</span>
+                  <span class="loc-nick">Pinned, {{.City}}</span>
+                </button>
+              </form>
+              {{end}}
+              {{end}}
+            </div>
+            {{end}}
+          </div>
+        </section>
+        {{end}}
+      </div>
+    </section>
+  </div>
+
+  <details class="tools">
+    <summary><h2>More tools</h2></summary>
+    <div class="tool-sheet">
+      <div class="tool-col">
+        <section class="tool-group">
+          <h3 class="group-heading">Saved addresses</h3>
+          <div class="tool">
+            <div>
+              <h4>Favourite this address</h4>
+              <p>Star the exit address you are on right now.</p>
+            </div>
+            <form method="post" action="/ip/fav" class="tool-controls">
+              <input type="hidden" name="csrf" value="{{.Token}}">
+              <button class="btn" type="submit">Favourite current IP</button>
+            </form>
+          </div>
+          <div class="tool">
+            <div>
+              <h4>Remove a favourite</h4>
+              <p>Unstar one address you saved earlier.</p>
+            </div>
+            <form method="post" action="/ip/unfav" class="tool-controls">
+              <input type="hidden" name="csrf" value="{{.Token}}">
+              <label class="sr" for="unfav-ip">IP to unfavourite</label>
+              <input id="unfav-ip" name="ip" placeholder="203.0.113.10&hellip;" autocomplete="off" spellcheck="false" aria-label="IP to unfavourite">
+              <button class="btn" type="submit">Unfavourite</button>
+            </form>
+          </div>
+        </section>
+
+        <section class="tool-group">
+          <h3 class="group-heading">Session &amp; keys</h3>
+          <div class="tool">
+            <div>
+              <h4><span translate="no">WireGuard</span> key limit</h4>
+              <p>Choose what happens the next time this session runs out of keys.</p>
+            </div>
+            <form method="post" action="/keylimit" class="tool-controls">
+              <input type="hidden" name="csrf" value="{{.Token}}">
+              <button class="btn" name="behavior" value="keep" type="submit">Keep oldest key</button>
+              <button class="btn" name="behavior" value="delete" type="submit">Delete oldest key</button>
+            </form>
+          </div>
+          <div class="tool">
+            <div>
+              <h4>Preferences</h4>
+              <p>Reload the <span translate="no">Windscribe</span> settings file.</p>
+            </div>
+            <form method="post" action="/preferences/reload" class="tool-controls">
+              <input type="hidden" name="csrf" value="{{.Token}}">
+              <button class="btn" type="submit">Reload</button>
+            </form>
+          </div>
+        </section>
+      </div>
+
+      <div class="tool-col">
+        <section class="tool-group">
+          <h3 class="group-heading">Diagnostics &amp; logs</h3>
+          <div class="tool">
+            <div>
+              <h4>Ports</h4>
+              <p>See which ports <span translate="no">Windscribe</span> offers for a protocol.</p>
+            </div>
+            <form method="post" action="/ports" class="tool-controls">
+              <input type="hidden" name="csrf" value="{{.Token}}">
+              <label class="sr" for="port-proto">Protocol for the port list</label>
+              <select id="port-proto" name="protocol" aria-label="Protocol for the port list">
+                {{range .Protocols}}<option value="{{.}}" {{if eq . $.Protocol}}selected{{end}}>{{protocolLabel .}}</option>{{end}}
+              </select>
+              <button class="btn" type="submit">Show ports</button>
+            </form>
+          </div>
+          <div class="tool">
+            <div>
+              <h4><span translate="no">AmneziaWG</span></h4>
+              <p>List setups for networks that block <span translate="no">WireGuard</span>.</p>
+            </div>
+            <form method="post" action="/amneziawg" class="tool-controls">
+              <input type="hidden" name="csrf" value="{{.Token}}">
+              <button class="btn" type="submit">Show configs</button>
+            </form>
+          </div>
+          <div class="tool">
+            <div>
+              <h4>Debug log</h4>
+              <p>Send the current log to <span translate="no">Windscribe</span>.</p>
+            </div>
+            <form method="post" action="/logs/send" class="tool-controls">
+              <input type="hidden" name="csrf" value="{{.Token}}">
+              <button class="btn" type="submit">Send log</button>
+            </form>
+          </div>
+        </section>
+
+        <section class="tool-group">
+          <h3 class="group-heading">Security &amp; sign-out</h3>
+          <div class="tool tool-warn">
+            <form method="post" action="/ignoresslerrors">
+              <input type="hidden" name="csrf" value="{{.Token}}">
+              <div class="tool-warn-head">
+                <div>
+                  <h4>Certificate check</h4>
+                  <p>Leave this alone unless login fails on a certificate error.</p>
+                </div>
+                <button class="btn" id="tls-off" name="state" value="off" type="submit">Keep checks on</button>
+              </div>
+              <div class="tls-bypass">
+                <p class="tls-warn">This disables TLS certificate validation and is a security risk.</p>
+                <label class="check" for="tls-ack">
+                  <input id="tls-ack" type="checkbox">
+                  <span>Unlock certificate bypass for this session</span>
+                </label>
+                <div class="tool-controls">
+                  <button class="btn btn-danger" id="tls-on" name="state" value="on" type="submit" disabled>Skip checks</button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <div class="tool tool-danger">
+            <h4>Log out</h4>
+            <p>Signs out of <span translate="no">Windscribe</span> on this machine. Downloads stay where they are.</p>
+            <form method="post" action="/logout" class="tool-controls">
+              <input type="hidden" name="csrf" value="{{.Token}}">
+              <button class="btn" name="mode" value="" type="submit">Log out</button>
+              <button class="btn" name="mode" value="on" type="submit">Log out, firewall stays on</button>
+              <button class="btn btn-danger" name="mode" value="off" type="submit" data-confirm="Sign out of Windscribe and turn the firewall off?">Log out, firewall off</button>
+            </form>
+          </div>
+        </section>
+      </div>
+    </div>
+  </details>
+  {{end}}
+  <script>
+  (function () {
+    var box = document.getElementById("q");
+    var hits = document.querySelectorAll(".hit");
+    var groups = document.querySelectorAll(".country");
+    function apply() {
+      if (!box) return;
+      var q = box.value.trim().toLowerCase();
+      var any = false;
+      for (var i = 0; i < hits.length; i++) {
+        var hay = (hits[i].getAttribute("data-q") || "").toLowerCase();
+        var hide = q.length > 0 && hay.indexOf(q) === -1;
+        hits[i].hidden = hide;
+        if (!hide) any = true;
+      }
+      for (var g = 0; g < groups.length; g++) {
+        var visible = groups[g].querySelectorAll(".hit:not([hidden])");
+        groups[g].hidden = visible.length === 0;
+        var badge = groups[g].querySelector(".count-badge");
+        if (badge) badge.textContent = String(visible.length);
+      }
+      var none = document.getElementById("no-hits");
+      if (none) none.hidden = q.length === 0 || any;
+      var listed = document.getElementById("empty-list");
+      if (listed) listed.hidden = q.length > 0;
+    }
+    if (box) box.addEventListener("input", apply);
+
+    var flashClose = document.querySelector(".flash-close");
+    if (flashClose) {
+      flashClose.addEventListener("click", function () {
+        var box = flashClose.closest(".flash");
+        if (box) box.hidden = true;
+      });
+    }
+
+    var picks = document.querySelectorAll("form.pick");
+    for (var p = 0; p < picks.length; p++) {
+      picks[p].addEventListener("submit", function () {
+        var proto = document.getElementById("proto");
+        var port = document.getElementById("port");
+        var hp = this.querySelector("input[name=protocol]");
+        var hport = this.querySelector("input[name=port]");
+        if (proto && hp) hp.value = proto.value;
+        if (port && hport) hport.value = port.value;
+      });
+    }
+
+    var tlsAck = document.getElementById("tls-ack");
+    var tlsOn = document.getElementById("tls-on");
+    var tlsOff = document.getElementById("tls-off");
+    if (tlsAck && tlsOn) {
+      tlsAck.addEventListener("change", function () {
+        tlsOn.disabled = !tlsAck.checked;
+        if (tlsOff) tlsOff.disabled = tlsAck.checked;
+      });
+    }
+
+    var forms = document.querySelectorAll("form");
+    for (var f = 0; f < forms.length; f++) {
+      forms[f].addEventListener("submit", function (ev) {
+        var submitter = ev.submitter;
+        if (submitter) {
+          var msg = submitter.getAttribute("data-confirm");
+          if (msg && !window.confirm(msg)) {
+            ev.preventDefault();
+            return;
+          }
+        }
+        var note = document.getElementById("working");
+        if (note) {
+          var custom = this.getAttribute("data-working");
+          var line = note.querySelector("p");
+          if (line && custom) line.textContent = custom;
+          note.hidden = false;
+        }
+        if (!submitter) return;
+        submitter.classList.add("is-busy");
+        setTimeout(function () { submitter.disabled = true; }, 0);
+      });
+    }
+  })();
+  </script>
+  </main>
+</div>
+</body>
+</html>
