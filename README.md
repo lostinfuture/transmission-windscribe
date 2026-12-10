@@ -113,8 +113,8 @@ The Go supervisor and scripts in this repository are licensed under the [Apache 
 
 The container image bundles upstream components under their respective licenses (copies are stored under `/usr/share/licenses/` inside the image):
 
-- [Transmission](https://github.com/transmission/transmission) 4.1.4 (GPL-2.0-only OR GPL-3.0-only, with OpenSSL exception)
-- [Windscribe CLI](https://github.com/Windscribe/Desktop-App) unmodified Fedora RPM binaries (GPL-2.0; includes Qt under LGPLv3 notices)
+- [Transmission](https://github.com/transmission/transmission) 4.1.5 (GPL-2.0-only OR GPL-3.0-only, with OpenSSL exception)
+- [Windscribe CLI](https://github.com/Windscribe/Desktop-App) 2.26.7 unmodified Fedora RPM binaries (GPL-2.0; includes Qt under LGPLv3 notices)
 - [flood-for-transmission](https://github.com/johman10/flood-for-transmission) v1.0.1 (GPL-3.0-only)
 - [Transmissionic](https://github.com/lostinfuture/transmissionic) v1.10.37 (MIT)
 - [RustNet](https://github.com/domcyrus/rustnet) (Apache-2.0)

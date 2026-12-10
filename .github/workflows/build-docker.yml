@@ -31,8 +31,8 @@ on:
       - ".github/workflows/build-docker.yml"
   schedule:
     # Rebuild every Monday 04:00 UTC.
-    # Transmission and the web UIs stay pinned; windscribe-cli resolves the latest stable GitHub Desktop-App release.
-    # This run publishes edge so Fedora 45, RustNet, and windscribe-cli updates can ship. It does not move latest.
+    # Transmission, the web UIs, Go, and windscribe-cli stay pinned.
+    # This run publishes edge so Fedora 45 package updates and RustNet can ship. It does not move latest.
     - cron: "0 4 * * 1"
 
 permissions:
@@ -94,7 +94,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27"
+          go-version: "1.27.5"
 
       - name: gofmt
         run: test -z "$(gofmt -l .)"

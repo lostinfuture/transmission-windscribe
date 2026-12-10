@@ -53,7 +53,7 @@ sync)
 test)
 	sync_tree
 	# shellcheck disable=SC2016
-	remote 'docker run --rm -v "$PWD":/src:z -w /src -e GOTOOLCHAIN=local -e CGO_ENABLED=0 golang:1.27-trixie sh scripts/unit.sh'
+	remote 'docker run --rm -v "$PWD":/src:z -w /src -e GOTOOLCHAIN=local -e CGO_ENABLED=0 golang:1.27.5-trixie sh scripts/unit.sh'
 	;;
 build)
 	sync_tree

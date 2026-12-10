@@ -12,7 +12,7 @@ import (
 
 var (
 	version      = "dev"
-	transmission = "4.1.4"
+	transmission = "4.1.5"
 )
 
 func main() {

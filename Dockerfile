@@ -2,9 +2,9 @@
 
 ARG FEDORA_VERSION=45
 ARG SUPERVISOR_VERSION=dev
-ARG TRANSMISSION_VERSION=4.1.4
-ARG TRANSMISSION_URL=https://github.com/transmission/transmission/releases/download/4.1.4/transmission-4.1.4.tar.xz
-ARG TRANSMISSION_SHA256=86e7aa020cdf64826447034bc85f4d3b7c848d8c0891d9dc9b9fddfb2c805d22
+ARG TRANSMISSION_VERSION=4.1.5
+ARG TRANSMISSION_URL=https://github.com/transmission/transmission/releases/download/4.1.5/transmission-4.1.5.tar.xz
+ARG TRANSMISSION_SHA256=187b86e72850fad36d0cc29ec8a7e7983668c497c674c09247be881efe386105
 ARG FLOOD_VERSION=1.0.1
 ARG FLOOD_URL=https://github.com/johman10/flood-for-transmission/releases/download/v1.0.1/flood-for-transmission.tar.gz
 ARG FLOOD_SHA256=0797c3d7c081665bfa876cbc78938204e1c811d5e1d09a3cb7040f365c19aa27
@@ -15,7 +15,7 @@ ARG TRANSMISSIONIC_VERSION=1.10.37
 ARG TRANSMISSIONIC_URL=https://github.com/lostinfuture/transmissionic/releases/download/v1.10.37/Transmissionic-webui-v1.10.37.zip
 ARG TRANSMISSIONIC_SHA256=4ab6301492b92c0378067e8362a6358c19062b8ba4ad61361156c8757466cf31
 ARG TRANSMISSIONIC_REVISION=b54946e32c83ae89a20558591d61dc5bf388b167
-ARG WINDSCRIBE_VERSION=latest
+ARG WINDSCRIBE_VERSION=2.26.7
 
 FROM fedora:${FEDORA_VERSION} AS transmission-src
 ARG TRANSMISSION_URL TRANSMISSION_SHA256
@@ -27,7 +27,7 @@ RUN dnf -y --setopt=install_weak_deps=False install ca-certificates curl tar xz 
     && rm /tmp/transmission.tar.xz \
     && dnf clean all
 
-FROM --platform=$BUILDPLATFORM golang:1.27-trixie AS supervisor
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie AS supervisor
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 ARG SUPERVISOR_VERSION
@@ -42,7 +42,7 @@ RUN CGO_ENABLED=0 GOTOOLCHAIN=local GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
 
 FROM --platform=$BUILDPLATFORM fedora:${FEDORA_VERSION} AS windscribe-rpm
 ARG TARGETARCH
-ARG WINDSCRIBE_VERSION=latest
+ARG WINDSCRIBE_VERSION=2.26.7
 RUN dnf -y --setopt=install_weak_deps=False install ca-certificates python3 \
     && dnf clean all
 COPY scripts/fetch-windscribe-rpm.py /opt/ws-build/fetch-windscribe-rpm.py
@@ -54,7 +54,8 @@ RUN python3 /opt/ws-build/fetch-windscribe-rpm.py \
         --out /out
 
 FROM fedora:${FEDORA_VERSION} AS transmission-build
-RUN dnf -y --setopt=install_weak_deps=False install \
+RUN dnf -y --setopt=install_weak_deps=False upgrade \
+    && dnf -y --setopt=install_weak_deps=False install \
         gcc gcc-c++ cmake ninja-build pkgconf-pkg-config \
         openssl-devel libcurl-devel libevent-devel libdeflate-devel libpsl-devel \
         kernel-headers libcap \
@@ -148,6 +149,7 @@ RUN set -eu \
     && test "$(readlink -f /var/run)" = /run \
     && install -m 0755 /opt/ws-build/systemctl-shim /usr/bin/systemctl \
     && test "$(head -n 1 /usr/bin/systemctl)" = "# ws-supervisor systemctl shim" \
+    && dnf -y --setopt=install_weak_deps=False upgrade \
     && pkgs="bash nftables glibc libstdc++ glib2 zlib libbrotli dbus-libs systemd-libs sudo shadow-utils procps-ng polkit iproute iputils iw ethtool psmisc coreutils libacl gnupg2 ca-certificates curl dbus-daemon openssl-libs libcurl libevent libdeflate libpsl libcap util-linux" \
     && if ! dnf -y --setopt=install_weak_deps=False install $pkgs; then \
          dnf -y --setopt=install_weak_deps=False install --allowerasing $pkgs; \
