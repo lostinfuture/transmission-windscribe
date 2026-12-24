@@ -11,11 +11,11 @@ ARG FLOOD_SHA256=0797c3d7c081665bfa876cbc78938204e1c811d5e1d09a3cb7040f365c19aa2
 ARG FLOOD_REVISION=6d6c6fda7a507c864085d3c159ca6fe2886de06d
 ARG FLOOD_LICENSE_URL=https://raw.githubusercontent.com/johman10/flood-for-transmission/6d6c6fda7a507c864085d3c159ca6fe2886de06d/LICENSE
 ARG FLOOD_LICENSE_SHA256=3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986
-ARG TRANSMISSIONIC_VERSION=1.10.37
-ARG TRANSMISSIONIC_URL=https://github.com/lostinfuture/transmissionic/releases/download/v1.10.37/Transmissionic-webui-v1.10.37.zip
-ARG TRANSMISSIONIC_SHA256=4ab6301492b92c0378067e8362a6358c19062b8ba4ad61361156c8757466cf31
-ARG TRANSMISSIONIC_REVISION=b54946e32c83ae89a20558591d61dc5bf388b167
-ARG WINDSCRIBE_VERSION=2.26.7
+ARG TRANSMISSIONIC_VERSION=1.10.38
+ARG TRANSMISSIONIC_URL=https://github.com/lostinfuture/transmissionic/releases/download/v1.10.38/Transmissionic-webui-v1.10.38.zip
+ARG TRANSMISSIONIC_SHA256=19bd4939016c41ca0789d34510feec0a8dca542959e3be5551ef4012e87db8d3
+ARG TRANSMISSIONIC_REVISION=96487c2d7d454935825c34b72ed48dd1063a8598
+ARG WINDSCRIBE_VERSION=2.26.9
 
 FROM fedora:${FEDORA_VERSION} AS transmission-src
 ARG TRANSMISSION_URL TRANSMISSION_SHA256
@@ -42,7 +42,7 @@ RUN CGO_ENABLED=0 GOTOOLCHAIN=local GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
 
 FROM --platform=$BUILDPLATFORM fedora:${FEDORA_VERSION} AS windscribe-rpm
 ARG TARGETARCH
-ARG WINDSCRIBE_VERSION=2.26.7
+ARG WINDSCRIBE_VERSION=2.26.9
 RUN dnf -y --setopt=install_weak_deps=False install ca-certificates python3 \
     && dnf clean all
 COPY scripts/fetch-windscribe-rpm.py /opt/ws-build/fetch-windscribe-rpm.py
@@ -245,7 +245,7 @@ RUN set -eu \
     && ln -sf /run/ws-supervisor/egress.json /opt/transmission-ui/transmissionic/egress.json \
     && test -s /usr/share/licenses/transmissionic/LICENSE \
     && grep -q "Copyright (c) 2021 Transmissionic" /usr/share/licenses/transmissionic/LICENSE \
-    && grep -q b54946e32c83ae89a20558591d61dc5bf388b167 /usr/share/licenses/transmissionic/SOURCE \
+    && grep -q 96487c2d7d454935825c34b72ed48dd1063a8598 /usr/share/licenses/transmissionic/SOURCE \
     && test ! -e /usr/bin/transmission-remote \
     && test ! -e /usr/bin/natpmpc \
     && ldd /usr/bin/transmission-daemon | tee /tmp/ldd.out \
